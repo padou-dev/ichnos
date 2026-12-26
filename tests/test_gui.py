@@ -10,10 +10,11 @@ from pathlib import Path
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["QT_QPA_PLATFORM"] = "offscreen"  # see conftest.py
 QtCore = pytest.importorskip("PySide6.QtCore")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
+from qt_helpers import dispose  # noqa: E402
 from ichnos.gui.dialogs import ResultsDialog, ReviewDialog  # noqa: E402
 from ichnos.gui.main_window import MainWindow  # noqa: E402
 from ichnos.gui.tag_tree import TAG_ROLE  # noqa: E402
@@ -48,7 +49,7 @@ def window(app, tagged_jpeg: Path, plain_jpeg: Path):
     result = read_metadata([tagged_jpeg, plain_jpeg])
     win._files_loaded((result, {}))  # what the background reader delivers
     yield win
-    win.close()
+    dispose(win, theme)
 
 
 def tag_item(win: MainWindow, key: str):
@@ -155,6 +156,7 @@ def test_omarchy_theme_is_applied(app, tmp_path: Path, monkeypatch: pytest.Monke
     finally:
         monkeypatch.setenv("ICHNOS_THEME_DIR", str(tmp_path / "none"))
         theme.apply()
+        dispose(theme)
 
 
 def test_ichnos_palette_is_used_without_omarchy(window: MainWindow, app) -> None:

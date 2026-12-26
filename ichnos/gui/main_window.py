@@ -47,7 +47,7 @@ from ichnos.gui.side_panel import SidePanel, load_image
 from ichnos.gui.tag_tree import TagTree
 from ichnos.gui.theme import ThemeManager
 from ichnos.gui.view_mode import ViewMode, ViewState
-from ichnos.gui.worker import Worker
+from ichnos.gui.worker import Background
 from ichnos.metadata import (
     SUPPORTED_EXTENSIONS,
     FileMetadata,
@@ -88,7 +88,7 @@ class MainWindow(QMainWindow):
         self.overrides: dict[tuple[str, str], bool] = {}
         self.edits: dict[Path, dict[tuple[str, str], str]] = {}
         self.focused: Path | None = None
-        self._workers: list[Worker] = []
+        self.background = Background(self)
         self._exiftool_warned = False
 
         # View mode: the photos being browsed and what is known about each.
@@ -395,7 +395,7 @@ class MainWindow(QMainWindow):
             self.splitter.restoreState(splitter)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802 - Qt API
-        if any(worker.isRunning() for worker in self._workers):
+        if self.background.busy():
             QMessageBox.information(
                 self, "Still working", "Please wait until Ichnos finishes writing."
             )
@@ -404,6 +404,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("splitter", self.splitter.saveState())
         self.settings.setValue("preset", self.preset.value)
+        self.background.shutdown()
         super().closeEvent(event)
 
     # Opening files -------------------------------------------------------------
@@ -454,11 +455,13 @@ class MainWindow(QMainWindow):
             return result, thumbnails
 
         self.statusBar().showMessage(f"Reading {len(new)} file{'s' if len(new) != 1 else ''}…")
-        worker = self._start(job)
-        worker.progressed.connect(
-            lambda done, total: self.statusBar().showMessage(f"Reading files… {done} of {total}")
+        self._start(
+            job,
+            succeeded=self._files_loaded,
+            progressed=lambda done, total: self.statusBar().showMessage(
+                f"Reading files… {done} of {total}"
+            ),
         )
-        worker.succeeded.connect(self._files_loaded)
 
     def _files_loaded(self, payload) -> None:
         result, thumbnails = payload
@@ -507,16 +510,15 @@ class MainWindow(QMainWindow):
 
     # Background work ---------------------------------------------------------
 
-    def _start(self, job) -> Worker:
-        worker = Worker(job, self)
-        worker.failed.connect(self._worker_failed)
-        worker.finished.connect(
-            lambda: self._workers.remove(worker) if worker in self._workers else None
-        )
-        worker.finished.connect(worker.deleteLater)
-        self._workers.append(worker)
-        worker.start()
-        return worker
+    def _start(self, job, succeeded=None, failed=None, progressed=None) -> None:
+        """Run job(progress) in the background; the handlers run on the GUI thread."""
+
+        def on_failure(error: Exception) -> None:
+            if failed is not None:
+                failed(error)
+            self._worker_failed(error)
+
+        self.background.submit(job, succeeded=succeeded, failed=on_failure, progressed=progressed)
 
     def _worker_failed(self, error: Exception) -> None:
         self.statusBar().clearMessage()
@@ -684,10 +686,12 @@ class MainWindow(QMainWindow):
         dialog.setMinimumDuration(0)
         dialog.setValue(0)
 
-        worker = self._start(job)
-        worker.progressed.connect(lambda done, _total: dialog.setValue(done))
-        worker.succeeded.connect(lambda payload: self._written(payload, dialog))
-        worker.failed.connect(lambda _error: dialog.close())
+        self._start(
+            job,
+            succeeded=lambda payload: self._written(payload, dialog),
+            failed=lambda _error: dialog.close(),
+            progressed=lambda done, _total: dialog.setValue(done),
+        )
 
     def _written(self, payload, dialog: QProgressDialog) -> None:
         dialog.close()
@@ -783,9 +787,11 @@ class MainWindow(QMainWindow):
             self._view_reading.difference_update(needed)
             self._render_view()
 
-        worker = self._start(lambda _progress: read_metadata(needed))
-        worker.succeeded.connect(done)
-        worker.failed.connect(lambda _error: self._view_reading.difference_update(needed))
+        self._start(
+            lambda _progress: read_metadata(needed),
+            succeeded=done,
+            failed=lambda _error: self._view_reading.difference_update(needed),
+        )
 
     def _view_plan(self, meta: FileMetadata) -> FilePlan:
         # Manual ticks from the folder view count only for photos that are in it.
@@ -851,9 +857,7 @@ class MainWindow(QMainWindow):
             self._view_cleaning.discard(path)
             self._render_view()
 
-        worker = self._start(job)
-        worker.succeeded.connect(done)
-        worker.failed.connect(failed)
+        self._start(job, succeeded=done, failed=failed)
 
     def _view_open_copy(self, destination: Path) -> None:
         if destination not in self.view_paths:

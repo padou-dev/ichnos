@@ -11,10 +11,11 @@ from pathlib import Path
 
 import pytest
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["QT_QPA_PLATFORM"] = "offscreen"  # see conftest.py
 QtCore = pytest.importorskip("PySide6.QtCore")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
+from qt_helpers import dispose  # noqa: E402
 from ichnos.gui.main_window import MainWindow  # noqa: E402
 from ichnos.gui.theme import ThemeManager  # noqa: E402
 from ichnos.presets import Preset  # noqa: E402
@@ -44,12 +45,12 @@ def window(app):
     win.preset = Preset.SHARE_SAFE
     win.show()
     yield win
-    wait_until(lambda: not any(w.isRunning() for w in win._workers))
-    win.close()
+    wait_until(lambda: not win.background.busy())
+    dispose(win, theme)
 
 
-def wait_until(condition, timeout: float = 15.0) -> None:
-    """Let Qt run (background workers report back through it) until condition() holds."""
+def wait_until(condition, timeout: float = 30.0) -> None:
+    """Let Qt run (the window collects background results on a timer) until condition() holds."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         QtWidgets.QApplication.processEvents(QtCore.QEventLoop.ProcessEventsFlag.AllEvents, 50)
@@ -165,3 +166,13 @@ def test_unreadable_image_shows_a_placeholder(window: MainWindow, tmp_path: Path
     window.open_paths([broken])
     assert window.mode == "view"
     assert window.view.placeholder_label.text().startswith("No preview")
+
+
+def test_quick_background_jobs_are_never_lost(window: MainWindow) -> None:
+    # A job that finishes instantly used to beat the code connecting to its
+    # result, so the result was lost. Run many to make that race visible.
+    results: list[int] = []
+    for number in range(30):
+        window._start(lambda _progress, n=number: n, succeeded=results.append)
+    wait_until(lambda: len(results) == 30)
+    assert sorted(results) == list(range(30))

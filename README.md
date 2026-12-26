@@ -7,7 +7,7 @@ coordinates, your name, your camera's serial number, sometimes a thumbnail of
 the photo before you cropped it. *Ichnos* (ίχνος, Greek for *trace*) shows you
 every one of those traces and removes the ones you choose.
 
-> **Status:** early development (0.2.0). Feedback and bug reports are welcome.
+> **Status:** early development (0.2.1). Feedback and bug reports are welcome.
 
 ## Features
 

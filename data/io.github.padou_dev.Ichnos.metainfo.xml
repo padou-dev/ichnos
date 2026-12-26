@@ -35,6 +35,11 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.1" date="2026-12-25">
+      <description>
+        <p>Fixes photos sometimes staying on "Reading metadata", and the tests opening windows when run inside a Wayland desktop session.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-25">
       <description>
         <p>

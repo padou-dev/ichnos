@@ -4,6 +4,24 @@ All notable changes to Ichnos are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-25
+
+### Fixed
+
+- The window tests opened real windows and could hang when run inside a
+  desktop session that sets its own Qt platform, such as Omarchy (which sets
+  `QT_QPA_PLATFORM=wayland`). This broke `makepkg`'s check step. They now
+  always run off-screen.
+- Results of background work (reading metadata, writing copies) could get
+  lost on their way back to the window: a photo could stay on "Reading
+  metadata…", or opening files or cleaning could seem to do nothing. Background
+  jobs now run in a thread pool, and the window collects finished results
+  itself on a timer, so nothing has to be handed across threads.
+- exiftool calls give up with an error after five minutes instead of waiting
+  forever.
+- The window tests delete their windows when they finish, so the test suite no
+  longer slows down as it goes, and print a diagnosis if a test ever hangs.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

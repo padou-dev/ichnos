@@ -15,6 +15,9 @@ import sys
 from dataclasses import dataclass
 
 EXIFTOOL_ENV = "ICHNOS_EXIFTOOL"
+# Generous enough for big batches of RAW files, but a stuck exiftool becomes an
+# error the user sees instead of a window that waits forever.
+EXIFTOOL_TIMEOUT_SECONDS = 300
 
 # Places exiftool is installed but which may not be on PATH. Arch Linux puts
 # it in /usr/bin/vendor_perl, which is only added to PATH by login shells, so
@@ -101,9 +104,14 @@ def run_exiftool(args: list[str]) -> ExifToolResult:
             encoding="utf-8",
             errors="replace",
             creationflags=flags,
+            timeout=EXIFTOOL_TIMEOUT_SECONDS,
         )
     except FileNotFoundError as error:
         raise ExifToolNotFoundError() from error
+    except subprocess.TimeoutExpired as error:
+        raise ExifToolError(
+            f"exiftool did not finish within {EXIFTOOL_TIMEOUT_SECONDS} seconds"
+        ) from error
     return ExifToolResult(completed.returncode, completed.stdout, completed.stderr)
 
 

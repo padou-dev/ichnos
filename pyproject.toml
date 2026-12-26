@@ -42,7 +42,10 @@ ichnos = ["resources/*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
+pythonpath = [".", "tests"]
+# If a test runs longer than this, print what every thread is doing, so a hang
+# can be diagnosed from the output alone.
+faulthandler_timeout = 60
 
 [tool.ruff]
 line-length = 100

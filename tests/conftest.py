@@ -12,6 +12,11 @@ from pathlib import Path
 
 import pytest
 
+# Window tests must never open real windows, even inside a desktop session that
+# sets its own platform (Omarchy sets QT_QPA_PLATFORM=wayland). This runs before
+# any test imports Qt.
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
 from ichnos.exiftool import ExifToolNotFoundError, find_exiftool, run_exiftool
 
 DATA = Path(__file__).parent / "data"
