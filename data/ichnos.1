@@ -1,5 +1,5 @@
 .\" SPDX-License-Identifier: GPL-3.0-or-later
-.TH ICHNOS 1 "2026-10-21" "ichnos 0.1.0" "User Commands"
+.TH ICHNOS 1 "2026-12-25" "ichnos 0.2.0" "User Commands"
 .SH NAME
 ichnos \- view, edit and remove photo metadata, safely
 .SH SYNOPSIS
@@ -32,7 +32,12 @@ is read back after writing to check that every requested change was made.
 .PP
 Without a command,
 .B ichnos
-opens the graphical application with the given files or folders.
+opens the graphical application. A single photo opens in view mode: the photo
+fills the window, with a summary of what it reveals (location, the author's
+name, the camera's serial number, a hidden thumbnail) and a button that writes
+a cleaned copy. The arrow keys browse the other photos in its folder, and Tab
+shows every tag. Several files, or a folder, open in the folder view, where
+each tag can be ticked for removal or edited.
 .SH COMMANDS
 .TP
 .B show

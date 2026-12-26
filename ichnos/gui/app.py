@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 from importlib import resources
+from pathlib import Path
 
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
@@ -12,7 +13,6 @@ from PySide6.QtWidgets import QApplication
 from ichnos import APP_ID, __version__
 from ichnos.gui.main_window import MainWindow
 from ichnos.gui.theme import ThemeManager
-from ichnos.metadata import expand_paths
 
 
 def app_icon() -> QIcon:
@@ -36,7 +36,7 @@ def run(files: list[str]) -> int:
 
     window = MainWindow(theme)
     window.show()
-    paths = expand_paths(files)
-    if paths:
-        window.add_files(paths)
+    # One photo opens in view mode; several, or a folder, open in the folder view.
+    if files:
+        window.open_paths([Path(name) for name in files])
     return app.exec()

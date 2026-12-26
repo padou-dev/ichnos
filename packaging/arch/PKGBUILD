@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 pkgname=ichnos
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='View, edit and remove photo metadata, safely'
 arch=('any')

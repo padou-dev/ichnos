@@ -22,6 +22,7 @@ from ichnos.theme_colors import (
     load_theme_colors,
     mix,
     omarchy_theme_dir,
+    rgba,
 )
 
 # Monospace, like the design mockup. The first one installed wins.
@@ -239,4 +240,38 @@ class ThemeManager(QObject):
                 background: {c.surface}; color: {c.foreground}; border: 1px solid {c.border};
                 padding: 4px;
             }}
+
+            QFrame#viewBar {{
+                background: {rgba(c.panel, 0.9)}; border: none;
+                border-bottom: 1px solid {c.border};
+            }}
+            QLabel#viewFile {{ font-weight: bold; }}
+            QLabel#viewHints {{
+                background: {rgba(c.panel, 0.85)}; color: {c.dim}; padding: 5px 12px;
+                border-radius: 4px; font-size: 9pt;
+            }}
+            QLabel#viewPlaceholder {{ color: {c.dim}; font-size: 11pt; }}
+            QFrame#badge {{ background: {c.panel}; border: 1px solid {c.border}; border-radius: 6px; }}
+            QFrame#badge QLabel {{ background: transparent; }}
+            QLabel#badgeTitle {{ font-weight: bold; letter-spacing: 1px; font-size: 9pt; }}
+            QLabel#traceDetail {{ color: {c.dim}; font-size: 9pt; }}
+            QLabel#badgeFooter {{
+                color: {c.dim}; font-size: 9pt; border-top: 1px solid {c.border}; padding-top: 8px;
+            }}
+            QToolButton#navButton {{
+                background: {rgba(c.panel, 0.85)}; border: 1px solid {c.border};
+                border-radius: 24px;
+            }}
+            QToolButton#navButton:hover {{ border-color: {c.accent}; }}
+            QFrame#presetBox {{ background: {c.panel}; border: 1px solid {c.border}; border-radius: 4px; }}
+            QPushButton#cleanButton {{
+                background: {c.accent}; color: {c.accent_text}; border: none; border-radius: 6px;
+                padding: 12px 26px; font-weight: bold; font-size: 11pt;
+            }}
+            QPushButton#cleanButton:disabled {{ background: {c.border}; color: {c.dim}; }}
+            QPushButton#successButton {{
+                background: {c.success}; color: {c.success_text}; border: none; border-radius: 6px;
+                padding: 12px 26px; font-weight: bold; font-size: 11pt;
+            }}
+            QPushButton#overlayButton {{ background: {rgba(c.panel, 0.9)}; }}
         """

@@ -1,17 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The main window: file list, tag table, preview and pending changes."""
+"""The main window: view mode for one photo, and the folder view for many.
+
+View mode shows a single photo filling the window with a summary of its
+traces. The folder view (the file list, tag table and pending changes) is
+also the "Details" view of any photo.
+"""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QSettings, Qt
+from PySide6.QtCore import QByteArray, QSettings, QSize, Qt, QUrl
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QCloseEvent,
+    QDesktopServices,
     QDragEnterEvent,
     QDropEvent,
+    QImage,
     QKeySequence,
 )
 from PySide6.QtWidgets import (
@@ -39,6 +46,7 @@ from ichnos.gui.file_list import THUMB_SIZE, FileList
 from ichnos.gui.side_panel import SidePanel, load_image
 from ichnos.gui.tag_tree import TagTree
 from ichnos.gui.theme import ThemeManager
+from ichnos.gui.view_mode import ViewMode, ViewState
 from ichnos.gui.worker import Worker
 from ichnos.metadata import (
     SUPPORTED_EXTENSIONS,
@@ -49,9 +57,18 @@ from ichnos.metadata import (
     validate_edit,
 )
 from ichnos.presets import Preset
-from ichnos.writer import DEFAULT_SUFFIX, FilePlan, plan_for_file, unique_output_path, write_copy
+from ichnos.writer import (
+    DEFAULT_SUFFIX,
+    FilePlan,
+    WriteResult,
+    plan_for_file,
+    unique_output_path,
+    write_copy,
+)
 
 MULTILINE_TAGS = {"ImageDescription", "Description", "Caption-Abstract", "Comment"}
+IMAGE_CACHE_SIZE = 6  # full-size photos kept in memory for quick back-and-forth
+MAX_IMAGE_SIDE = 3840
 IMAGE_FILTER = "Images ({});;All files (*)".format(
     " ".join(f"*{ext}" for ext in sorted(SUPPORTED_EXTENSIONS))
 )
@@ -73,6 +90,17 @@ class MainWindow(QMainWindow):
         self.focused: Path | None = None
         self._workers: list[Worker] = []
         self._exiftool_warned = False
+
+        # View mode: the photos being browsed and what is known about each.
+        self.mode = "details"
+        self.view_paths: list[Path] = []
+        self.view_index = 0
+        self.view_cache: dict[Path, FileMetadata] = {}
+        self.view_errors: dict[Path, str] = {}
+        self.view_results: dict[Path, tuple[WriteResult, FilePlan]] = {}
+        self._view_reading: set[Path] = set()
+        self._view_cleaning: set[Path] = set()
+        self._view_images: dict[Path, QImage] = {}
 
         saved = self.settings.value("preset", Preset.SHARE_SAFE.value)
         if saved in {p.value for p in Preset}:
@@ -139,6 +167,15 @@ class MainWindow(QMainWindow):
             action.setCheckable(True)
             self.preset_actions.addAction(action)
 
+        # Esc is only "back to the photo" in the folder view; in view mode the
+        # view itself uses Esc to leave full screen.
+        self.photo_view_action = QAction("&Photo View", self)
+        self.photo_view_action.setShortcut(QKeySequence(Qt.Key.Key_Escape))
+        self.photo_view_action.setShortcutContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self.photo_view_action.setStatusTip("Show the selected photo filling the window")
+        self.photo_view_action.triggered.connect(self.show_photo_view)
+        self.fullscreen_action = self._action("&Full Screen", self.toggle_fullscreen, "F11")
+
         self.review_action = self._action("&Review Changes…", self.review, "Ctrl+R")
         self.write_action = self._action("&Write Copies", self.write_copies, "Ctrl+Return")
         self.about_action = self._action("&About Ichnos", lambda: show_about(self))
@@ -160,6 +197,10 @@ class MainWindow(QMainWindow):
         edit_menu.addAction(self.edit_tag_action)
         edit_menu.addAction(self.focus_filter_action)
 
+        view_menu = menu.addMenu("&View")
+        view_menu.addAction(self.photo_view_action)
+        view_menu.addAction(self.fullscreen_action)
+
         preset_menu = menu.addMenu("&Preset")
         for action in self.preset_actions.actions():
             preset_menu.addAction(action)
@@ -173,6 +214,7 @@ class MainWindow(QMainWindow):
 
     def _build_toolbar(self) -> None:
         bar = QToolBar("Main")
+        self.toolbar = bar
         bar.setMovable(False)
         bar.setObjectName("mainToolbar")
         self.addToolBar(bar)
@@ -214,6 +256,10 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.custom_button)
 
         bar.addSeparator()
+        self.photo_view_button = QPushButton("Photo view")
+        self.photo_view_button.setToolTip("Show the selected photo filling the window (Esc)")
+        self.photo_view_button.clicked.connect(self.show_photo_view)
+        bar.addWidget(self.photo_view_button)
         self.review_button = QPushButton("Review changes")
         self.review_button.clicked.connect(self.review)
         bar.addWidget(self.review_button)
@@ -304,12 +350,31 @@ class MainWindow(QMainWindow):
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 0)
         self.splitter.setSizes([270, 760, 320])
-        self.setCentralWidget(self.splitter)
+        self.splitter.addAction(self.photo_view_action)
+
+        self.view = ViewMode()
+        self.view.navigate.connect(self._view_navigate)
+        self.view.clean_requested.connect(self._view_clean)
+        self.view.details_requested.connect(self._view_details)
+        self.view.preset_chosen.connect(self.set_preset)
+        self.view.open_copy_requested.connect(self._view_open_copy)
+        self.view.show_folder_requested.connect(
+            lambda folder: QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        )
+        self.view.fullscreen_requested.connect(self.toggle_fullscreen)
+        self.view.leave_fullscreen_requested.connect(self._leave_fullscreen)
+
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.view)  # 0: view mode
+        self.stack.addWidget(self.splitter)  # 1: folder view / details
+        self.stack.setCurrentIndex(1)
+        self.setCentralWidget(self.stack)
 
     def _build_status_bar(self) -> None:
         status = self.statusBar()
         hints = QLabel(
-            "Space: tick tag · F2: edit · Ctrl+1/2/3: preset · Ctrl+R: review · Ctrl+Enter: write"
+            "Space: tick tag · F2: edit · Ctrl+1/2/3: preset · Esc: photo view · "
+            "Ctrl+Enter: write"
         )
         hints.setObjectName("dim")
         status.addPermanentWidget(hints)
@@ -318,6 +383,7 @@ class MainWindow(QMainWindow):
         colors = self.theme.colors
         self.tag_tree.set_colors(colors)
         self.side_panel.set_colors(colors)
+        self.view.set_colors(colors)
         self._refresh()
 
     def _restore_layout(self) -> None:
@@ -347,7 +413,20 @@ class MainWindow(QMainWindow):
         names, _ = QFileDialog.getOpenFileNames(self, "Open photos", start, IMAGE_FILTER)
         if names:
             self.settings.setValue("last_dir", str(Path(names[0]).parent))
-            self.add_files([Path(name) for name in names])
+            self.open_paths([Path(name) for name in names])
+
+    def open_paths(self, paths: list[Path]) -> None:
+        """Open what the user picked: one photo in view mode, anything more in the folder view.
+
+        A single photo only opens in view mode while nothing else is open, so
+        adding a photo to a list you're working on keeps you in that list.
+        """
+        if len(paths) == 1 and paths[0].is_file() and not self.files:
+            self.open_single(paths[0])
+        else:
+            files = expand_paths(paths)
+            if files:
+                self.add_files(files)
 
     def choose_folder(self) -> None:
         start = str(self.settings.value("last_dir", str(Path.home())))
@@ -383,6 +462,8 @@ class MainWindow(QMainWindow):
 
     def _files_loaded(self, payload) -> None:
         result, thumbnails = payload
+        if self.mode == "view":
+            self._set_mode("details")
         first = None
         for meta in result.files:
             self.files[meta.path] = meta
@@ -419,10 +500,9 @@ class MainWindow(QMainWindow):
             event.acceptProposedAction()
 
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802 - Qt API
-        local = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
-        paths = expand_paths(local)
-        if paths:
-            self.add_files(paths)
+        local = [Path(url.toLocalFile()) for url in event.mimeData().urls() if url.isLocalFile()]
+        if local:
+            self.open_paths(local)
             event.acceptProposedAction()
 
     # Background work ---------------------------------------------------------
@@ -554,6 +634,10 @@ class MainWindow(QMainWindow):
             self.file_subtitle.setText("")
         self.tag_tree.apply_plan(plan)
         self.side_panel.show_summary(meta, plan, len(checked), len(changing))
+        self.photo_view_button.setEnabled(meta is not None)
+        self.photo_view_action.setEnabled(meta is not None)
+        if self.mode == "view":
+            self._render_view()
 
     # Writing ---------------------------------------------------------------------
 
@@ -613,3 +697,191 @@ class MainWindow(QMainWindow):
         results_dialog.exec()
         if results_dialog.inspect_requested:
             self.add_files([r.destination for r in results])
+
+    # View mode ---------------------------------------------------------------
+
+    def _set_mode(self, mode: str) -> None:
+        self.mode = mode
+        viewing = mode == "view"
+        self.stack.setCurrentIndex(0 if viewing else 1)
+        # The photo gets the whole window; shortcuts keep working without the bars.
+        self.menuBar().setVisible(not viewing)
+        self.toolbar.setVisible(not viewing)
+        self.statusBar().setVisible(not viewing)
+        if viewing:
+            self.view.setFocus()
+
+    def open_single(self, path: Path) -> None:
+        """Open one photo in view mode, able to browse the rest of its folder."""
+        path = path.absolute()
+        siblings = expand_paths([path.parent])
+        if path not in siblings:  # e.g. an unusual extension the folder scan skips
+            siblings = sorted([*siblings, path], key=lambda p: p.name.lower())
+        self.enter_view(siblings, siblings.index(path))
+
+    def enter_view(self, paths: list[Path], index: int) -> None:
+        self.view_paths = list(paths)
+        self.view_index = max(0, min(index, len(paths) - 1))
+        self._set_mode("view")
+        self._show_view_current()
+
+    def show_photo_view(self) -> None:
+        """From the folder view: show the selected photo, browsing the open list."""
+        if self.focused is None:
+            return
+        paths = self.file_list.paths()
+        self.enter_view(paths, paths.index(self.focused) if self.focused in paths else 0)
+
+    def _view_meta(self, path: Path) -> FileMetadata | None:
+        return self.files.get(path) or self.view_cache.get(path)
+
+    def _view_box(self) -> QSize:
+        screen = self.screen()
+        if screen is None:
+            return QSize(2560, 1600)
+        size = screen.size() * screen.devicePixelRatio()
+        return QSize(min(size.width(), MAX_IMAGE_SIDE), min(size.height(), MAX_IMAGE_SIDE))
+
+    def _show_view_current(self) -> None:
+        if not self.view_paths:
+            return
+        path = self.view_paths[self.view_index]
+        image = self._view_images.get(path)
+        if image is None:
+            image = load_image(path, self._view_box())
+            self._view_images[path] = image
+            while len(self._view_images) > IMAGE_CACHE_SIZE:
+                self._view_images.pop(next(iter(self._view_images)))
+        kind = path.suffix.lstrip(".").upper() or "these"
+        self.view.set_image(image, f"No preview for {kind} files.\nMetadata works as normal.")
+
+        # Read this photo's metadata, and its neighbours' while exiftool is running anyway.
+        nearby = [
+            self.view_paths[i]
+            for i in (self.view_index, self.view_index + 1, self.view_index - 1)
+            if 0 <= i < len(self.view_paths)
+        ]
+        self._read_for_view(nearby)
+        self._render_view()
+
+    def _read_for_view(self, paths: list[Path]) -> None:
+        needed = [
+            p
+            for p in paths
+            if self._view_meta(p) is None
+            and p not in self.view_errors
+            and p not in self._view_reading
+        ]
+        if not needed:
+            return
+        self._view_reading.update(needed)
+
+        def done(result) -> None:
+            for meta in result.files:
+                self.view_cache[meta.path] = meta
+            self.view_errors.update(result.failures)
+            self._view_reading.difference_update(needed)
+            self._render_view()
+
+        worker = self._start(lambda _progress: read_metadata(needed))
+        worker.succeeded.connect(done)
+        worker.failed.connect(lambda _error: self._view_reading.difference_update(needed))
+
+    def _view_plan(self, meta: FileMetadata) -> FilePlan:
+        # Manual ticks from the folder view count only for photos that are in it.
+        overrides = self.overrides if meta.path in self.files else None
+        return plan_for_file(meta, self.preset, overrides, self.edits.get(meta.path))
+
+    def _render_view(self) -> None:
+        if self.mode != "view" or not self.view_paths:
+            return
+        path = self.view_paths[self.view_index]
+        meta = self._view_meta(path)
+        saved = self.view_results.get(path)
+        if saved is not None:
+            result, plan = saved
+        else:
+            result, plan = None, self._view_plan(meta) if meta is not None else None
+        folder = str(path.parent).replace(str(Path.home()), "~", 1)
+        self.view.show_state(
+            ViewState(
+                path=path,
+                position=self.view_index + 1,
+                total=len(self.view_paths),
+                folder_label=folder,
+                preset=self.preset,
+                meta=meta,
+                plan=plan,
+                result=result,
+                reading=path in self._view_reading,
+                cleaning=path in self._view_cleaning,
+                error=self.view_errors.get(path, ""),
+            )
+        )
+        self.setWindowTitle(f"{path.name} — Ichnos")
+
+    def _view_navigate(self, step: int) -> None:
+        index = self.view_index + step
+        if 0 <= index < len(self.view_paths):
+            self.view_index = index
+            self._show_view_current()
+
+    def _view_clean(self) -> None:
+        if not self.view_paths:
+            return
+        path = self.view_paths[self.view_index]
+        meta = self._view_meta(path)
+        if meta is None or path in self._view_cleaning:
+            return
+        plan = self._view_plan(meta)
+        if plan.is_empty:
+            return
+        self._view_cleaning.add(path)
+        self._render_view()
+
+        def job(_progress) -> WriteResult:
+            return write_copy(meta, plan, unique_output_path(meta.path))
+
+        def done(result: WriteResult) -> None:
+            self._view_cleaning.discard(path)
+            self.view_results[path] = (result, plan)
+            self._render_view()
+
+        def failed(_error) -> None:  # the message itself comes from _worker_failed
+            self._view_cleaning.discard(path)
+            self._render_view()
+
+        worker = self._start(job)
+        worker.succeeded.connect(done)
+        worker.failed.connect(failed)
+
+    def _view_open_copy(self, destination: Path) -> None:
+        if destination not in self.view_paths:
+            self.view_paths.insert(self.view_index + 1, destination)
+        self.view_index = self.view_paths.index(destination)
+        self._show_view_current()
+
+    def _view_details(self) -> None:
+        """Tab: the full tag table for the photo being viewed."""
+        if not self.view_paths:
+            return
+        path = self.view_paths[self.view_index]
+        meta = self._view_meta(path)
+        if meta is None:
+            return  # still reading; Tab again in a moment
+        if path not in self.files:
+            self.files[path] = meta
+            self.file_list.add(meta, load_image(path, THUMB_SIZE * 2))
+        self._set_mode("details")
+        self.file_list.focus_path(path)
+        self._refresh()
+
+    def toggle_fullscreen(self) -> None:
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+    def _leave_fullscreen(self) -> None:
+        if self.isFullScreen():
+            self.showNormal()

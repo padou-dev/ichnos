@@ -65,7 +65,16 @@ class ThemeColors:
 
     @property
     def accent_text(self) -> str:
-        return "#000000" if luminance(self.accent) > 0.5 else "#ffffff"
+        return text_on(self.accent)
+
+    @property
+    def success_text(self) -> str:
+        return text_on(self.success)
+
+    @property
+    def letterbox(self) -> str:
+        """Behind a photo in view mode: always dark, so photos look their best."""
+        return mix(self.background, "#000000", 0.6 if self.is_dark else 0.85)
 
 
 # Ichnos's own colours, used when there is no Omarchy theme. The dark one is
@@ -104,6 +113,17 @@ def _rgb(color: str) -> tuple[int, int, int]:
 def luminance(color: str) -> float:
     r, g, b = _rgb(color)
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+
+
+def text_on(color: str) -> str:
+    """Black or white, whichever reads better on the given colour."""
+    return "#000000" if luminance(color) > 0.5 else "#ffffff"
+
+
+def rgba(color: str, alpha: float) -> str:
+    """'#1a1b26', 0.8 -> 'rgba(26, 27, 38, 0.8)', for see-through overlays."""
+    r, g, b = _rgb(color)
+    return f"rgba({r}, {g}, {b}, {alpha})"
 
 
 def mix(a: str, b: str, amount: float) -> str:

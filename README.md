@@ -7,10 +7,14 @@ coordinates, your name, your camera's serial number, sometimes a thumbnail of
 the photo before you cropped it. *Ichnos* (ίχνος, Greek for *trace*) shows you
 every one of those traces and removes the ones you choose.
 
-> **Status:** early development (0.1.0). Feedback and bug reports are welcome.
+> **Status:** early development (0.2.0). Feedback and bug reports are welcome.
 
 ## Features
 
+- **View mode**: open a photo and it fills the window, with a short summary of
+  what it reveals: its location, the author's name, the camera's serial number,
+  a hidden thumbnail. One button writes a clean copy. Arrow keys browse the
+  rest of the folder.
 - **See everything**, grouped by where it lives: EXIF, GPS, XMP, IPTC, maker
   notes, PNG text. File-system details are kept apart, because they are not in
   the image at all.
@@ -73,11 +77,25 @@ pip install PySide6 pytest
 python -m ichnos
 ```
 
+## Using the app
+
+**Open one photo** and Ichnos shows it in **view mode**: the photo fills the
+window, and a badge in the corner lists what it reveals. Each line says whether
+the current preset *removes* or *keeps* it. Pick a preset, press **Clean
+photo**, and a checked copy is saved next to the original. "Open the clean
+copy" shows the copy, so you can see the traces are gone.
+
+**Open several photos or a folder** and Ichnos shows the **folder view**: a
+file list, every tag of the selected photo (tick any tag to remove it, F2 to
+edit it), and a summary of what will change. Press Tab in view mode to get
+here for one photo, and Esc to go back.
+
 ## Using the command line
 
 ```
 ichnos                                  open the app
-ichnos photo.jpg ~/Pictures/trip        open files and folders in the app
+ichnos photo.jpg                        open one photo in view mode
+ichnos ~/Pictures/trip                  open a folder in the folder view
 ichnos show photo.jpg                   list a photo's metadata
 ichnos strip --dry-run photo.jpg        see what would be removed
 ichnos strip photo.jpg                  write photo_clean.jpg (share-safe)
@@ -90,9 +108,22 @@ Run from source with `python -m ichnos` in place of `ichnos`. See
 
 ## Keyboard shortcuts
 
+**View mode**
+
+| Keys | Action |
+|---|---|
+| ← / → | Previous / next photo in the folder |
+| C | Clean the photo (writes a copy) |
+| Tab or Enter | Details: every tag |
+| F or F11 | Full screen (Esc leaves it) |
+| Ctrl+1 / 2 / 3 | Location only / Share-safe / Strip all |
+
+**Folder view**
+
 | Keys | Action |
 |---|---|
 | Ctrl+O / Ctrl+Shift+O | Open files / folder |
+| Esc | Photo view of the selected photo |
 | Space | Tick or untick the selected tag |
 | F2 | Edit the selected tag |
 | Ctrl+1 / 2 / 3 | Location only / Share-safe / Strip all |
@@ -112,8 +143,9 @@ The window tests run without opening anything on screen.
 ## How it works
 
 Ichnos is a Python + Qt (PySide6) front end for exiftool. The core
-(`ichnos/metadata.py`, `presets.py`, `writer.py`) knows nothing about the user
-interface, which is why the command line and the app behave identically.
+(`ichnos/metadata.py`, `presets.py`, `traces.py`, `writer.py`) knows nothing
+about the user interface, which is why the command line and the app behave
+identically.
 
 ## License
 

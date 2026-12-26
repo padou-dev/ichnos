@@ -16,6 +16,7 @@
       touching your original files.
     </p>
     <ul>
+      <li>Open a photo and see at a glance what it reveals, then clean it with one button</li>
       <li>See all metadata, grouped by where it is stored: EXIF, GPS, XMP, IPTC, maker notes</li>
       <li>Presets: remove only location, make photos share-safe, or strip everything</li>
       <li>Tick or untick any individual tag, and edit artist, copyright, dates and descriptions</li>
@@ -34,6 +35,21 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.2.0" date="2026-12-25">
+      <description>
+        <p>
+          A new view mode: a single photo now opens filling the window, with a
+          summary of what it reveals and a button to clean it.
+        </p>
+        <ul>
+          <li>Browse the photos in a folder with the arrow keys</li>
+          <li>Switch to every tag with Tab, and back with Esc</li>
+          <li>A new Ichnos look with its own dark and light colours and a monospace font</li>
+          <li>Follows Omarchy 4 themes</li>
+          <li>Finds exiftool on Arch Linux even when it isn't on the PATH</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-10-21">
       <description>
         <p>First release.</p>
